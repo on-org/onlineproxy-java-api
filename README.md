@@ -7,7 +7,7 @@ Java client for the [OnlineProxy](https://onlineproxy.io) API: buy mobile proxie
 Java 11+, `java.net.http` under the hood, Gson as the only dependency.
 
 ```groovy
-implementation 'ru.onlinesim:onlineproxy-api:1.0.0'
+implementation 'io.github.s00d:onlineproxy-api:1.0.0'
 ```
 
 ```java

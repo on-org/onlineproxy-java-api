@@ -9,16 +9,16 @@ Java 11 or newer. HTTP goes through the JDK's `java.net.http.HttpClient`; the on
 
 ::code-group
 ```groovy [Gradle]
-implementation 'ru.onlinesim:onlineproxy-api:1.0.0'
+implementation 'io.github.s00d:onlineproxy-api:1.0.0'
 ```
 
 ```kotlin [Gradle (Kotlin)]
-implementation("ru.onlinesim:onlineproxy-api:1.0.0")
+implementation("io.github.s00d:onlineproxy-api:1.0.0")
 ```
 
 ```xml [Maven]
 <dependency>
-  <groupId>ru.onlinesim</groupId>
+  <groupId>io.github.s00d</groupId>
   <artifactId>onlineproxy-api</artifactId>
   <version>1.0.0</version>
 </dependency>

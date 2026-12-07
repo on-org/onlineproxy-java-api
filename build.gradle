@@ -5,7 +5,7 @@ plugins {
 	id 'com.diffplug.spotless' version '8.9.0'
 }
 
-group = 'ru.onlinesim'
+group = 'io.github.s00d'
 version = '1.0.0'
 description = 'Java client for the OnlineProxy API: buy mobile proxies, manage and rotate them.'
 
@@ -63,7 +63,7 @@ mavenPublishing {
 	if (providers.gradleProperty('signingInMemoryKey').isPresent()) {
 		signAllPublications()
 	}
-	coordinates('ru.onlinesim', 'onlineproxy-api', version.toString())
+	coordinates('io.github.s00d', 'onlineproxy-api', version.toString())
 
 	pom {
 		name = 'onlineproxy-api'

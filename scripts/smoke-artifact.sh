@@ -14,10 +14,10 @@ repo="$root/build/m2"
 app="$root/build/smoke-app"
 fail() { echo "smoke: $*" >&2; exit 1; }
 
-rm -rf "$repo/ru/onlinesim/onlineproxy-api" "$app"
+rm -rf "$repo/io/github/s00d/onlineproxy-api" "$app"
 ./gradlew publishToMavenLocal "-Dmaven.repo.local=$repo" --no-daemon --quiet
 
-dir="$repo/ru/onlinesim/onlineproxy-api/$version"
+dir="$repo/io/github/s00d/onlineproxy-api/$version"
 base="$dir/onlineproxy-api-$version"
 for f in "$base.jar" "$base-sources.jar" "$base-javadoc.jar" "$base.pom" "$base.module"; do
   [[ -s "$f" ]] || fail "missing $f"
@@ -52,7 +52,7 @@ repositories {
     maven { url = uri('$repo') }
     mavenCentral()
 }
-dependencies { implementation 'ru.onlinesim:onlineproxy-api:$version' }
+dependencies { implementation 'io.github.s00d:onlineproxy-api:$version' }
 tasks.withType(JavaCompile).configureEach { options.release = 11 }
 application { mainClass = 'MockExample' }
 EOF

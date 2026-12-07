@@ -11,7 +11,7 @@ The full history is in [CHANGELOG.md](https://github.com/on-org/onlineproxy-java
 
 First release: a Java port of the OnlineProxy SDK, with the structure of `onlinesim-java-api`.
 
-- Coordinates `ru.onlinesim:onlineproxy-api:1.0.0`, package `ru.onlinesim.onlineproxy`. Java 11+, Gson as the only dependency.
+- Coordinates `io.github.s00d:onlineproxy-api:1.0.0`, package `ru.onlinesim.onlineproxy`. Java 11+, Gson as the only dependency.
 - One client, `new OnlineProxy(apiKey)` or `OnlineProxy.builder()`, with four sections: `client.client()` (Client API), `client.sale()`, `client.orders()`, `client.account()` — the whole buyer API.
 - Money stays a decimal string; models follow the OpenAPI specs, with record-style accessors.
 - Unchecked exceptions by HTTP status: `ApiException`, `AuthException`, `BannedException`, `NotFoundException`, `ValidationException`, `RateLimitException` (`getRetryAfter()`), `TransportException`.

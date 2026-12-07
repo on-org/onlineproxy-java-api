@@ -7,7 +7,7 @@ with the public surface of `onlineproxy-js-api` 2.0.0. See the [docs](https://on
 
 ### Added
 
-- Coordinates `ru.onlinesim:onlineproxy-api`, package `ru.onlinesim.onlineproxy`. Java 11+, `java.net.http` behind a
+- Coordinates `io.github.s00d:onlineproxy-api`, package `ru.onlinesim.onlineproxy`. Java 11+, `java.net.http` behind a
   `Transport` interface, Gson as the only dependency.
 - One client: `new OnlineProxy(apiKey)` or `OnlineProxy.builder()` (`apiKey`, `baseUrl`, `lang`, `timeout`,
   `transport`), immutable and thread-safe, with four sections:
