@@ -1,6 +1,6 @@
 # onlineproxy-java-api
 
-[![Maven Central](https://img.shields.io/maven-central/v/ru.onlinesim/onlineproxy-api.svg)](https://central.sonatype.com/artifact/ru.onlinesim/onlineproxy-api)
+[![Maven Central](https://img.shields.io/maven-central/v/io.github.s00d/onlineproxy-api.svg)](https://central.sonatype.com/artifact/io.github.s00d/onlineproxy-api)
 [![CI](https://github.com/on-org/onlineproxy-java-api/actions/workflows/ci.yml/badge.svg)](https://github.com/on-org/onlineproxy-java-api/actions/workflows/ci.yml)
 
 Java client for the [OnlineProxy](https://onlineproxy.io) API: buy mobile proxies, manage and rotate them.

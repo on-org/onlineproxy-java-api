@@ -37,7 +37,7 @@ export default defineAppConfig({
   site: {
     name: 'onlineproxy-java-api',
     github: 'https://github.com/on-org/onlineproxy-java-api',
-    maven: 'https://central.sonatype.com/artifact/ru.onlinesim/onlineproxy-api',
+    maven: 'https://central.sonatype.com/artifact/io.github.s00d/onlineproxy-api',
     edit: 'https://github.com/on-org/onlineproxy-java-api/edit/main/docs/content',
   },
 })
