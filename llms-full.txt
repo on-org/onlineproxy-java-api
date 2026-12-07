@@ -1,0 +1,790 @@
+# Account
+
+All methods can throw `AuthException`, `BannedException`, `RateLimitException` and `TransportException`.
+
+## payment
+
+Money and bonus balances.
+
+```java
+Balances payment()
+```
+
+`Balances`: `payment()` and `bonus()`, each `null` until it exists. `Payment`: `id()`, `idUser()`, `spent()`, `incomeUsd()`, `incomeNow()`, `createdAt()`, `updatedAt()`, `balance()` — the amounts are JSON **numbers** here, unlike everywhere else, and come back as `BigDecimal`. `Bonus`: `id()`, `userId()`, `balance()` (a decimal string), `createdAt()`, `updatedAt()`. For the money balance as a string use [`client().balance()`](https://on-org.github.io/onlineproxy-java-api/client#balance).
+
+```java
+Balances balances = client.account().payment();
+```
+
+## checkBalance
+
+Whether the balances cover `count` proxies at `price` each, and how the payment would be split (bonus balance first).
+
+```java
+BalanceCheck checkBalance(String price, int count)
+```
+
+| Param   | Type     | Description              |
+| ------- | -------- | ------------------------ |
+| `price` | `String` | Price of one proxy, USD. |
+| `count` | `int`    | 1–10.                    |
+
+`BalanceCheck`: `enough()`, `lack()`, `bonusUsage()`, `bonusLeft()`, `bonusCredit()`, `balanceUsage()`, `balanceLeft()`, amounts as decimal strings.
+
+```java
+BalanceCheck check = client.account().checkBalance("2.50", 3);
+if (!check.enough()) System.out.println("short by " + check.lack());
+```
+
+Errors: `ValidationException`, `ApiException` with status 200 for a billing error (`Payment not found!`).
+
+## periods
+
+Rental periods in days. Deprecated by the server: prefer [`sale().pools()`](https://on-org.github.io/onlineproxy-java-api/sale#pools).
+
+```java
+List<Integer> periods()
+```
+
+```java
+List<Integer> periods = client.account().periods(); // [1, 7, 14, 30]
+```
+
+## fee
+
+The service fee included in catalog prices: `percent()` of the price, at least `min()`. Purchases below `min()` are refused.
+
+```java
+Fee fee()
+```
+
+`Fee`: `percent()` (`BigDecimal`, a JSON number), `min()` (decimal string).
+
+```java
+Fee fee = client.account().fee();
+```
+
+
+# Changelog
+
+The full history is in [CHANGELOG.md](https://github.com/on-org/onlineproxy-java-api/blob/main/CHANGELOG.md){rel="&#x22;nofollow&#x22;"}.
+
+## 1.0.0
+
+First release: a Java port of the OnlineProxy SDK, with the structure of `onlinesim-java-api`.
+
+- Coordinates `io.github.s00d:onlineproxy-api:1.0.0`, package `ru.onlinesim.onlineproxy`. Java 11+, Gson as the only dependency.
+- One client, `new OnlineProxy(apiKey)` or `OnlineProxy.builder()`, with four sections: `client.client()` (Client API), `client.sale()`, `client.orders()`, `client.account()` — the whole buyer API.
+- Money stays a decimal string; models follow the OpenAPI specs, with record-style accessors.
+- Unchecked exceptions by HTTP status: `ApiException`, `AuthException`, `BannedException`, `NotFoundException`, `ValidationException`, `RateLimitException` (`getRetryAfter()`), `TransportException`.
+- `MockOnlineProxy` (`ru.onlinesim.onlineproxy.mock`), an offline fake of the API for your tests — see [Testing](https://on-org.github.io/onlineproxy-java-api/testing).
+
+
+# Client API
+
+The Client API (`https://onlineproxy.io/api/client/v1`) is the minimal integration: check prices, buy one proxy, manage it. A proxy here is the same object as an order in [`client.orders()`](https://on-org.github.io/onlineproxy-java-api/orders): `proxy.id()` works there too.
+
+`ProxyFilter`: an immutable builder — `ProxyFilter.create().geoCountry("DE").type("private")`, with `geoCountry`, `geoRegion`, `geoCity`, `geoOperator`, `type` (`private`, `shared`), `protocol` (`http`, `socks5`) as varargs lists (empty = any value) and `cityRotation(Boolean)`. `filters` and `tariffs` ignore `cityRotation`; `null` means no filter.
+
+`Proxy`: `id()`, `login()`, `password()`, `protocol()`, `host()`, `port()`, `geoCountry()`, `geoCity()`, `geoOperator()`, `isPrivate()`, `rotateIpUrl()`, `rotateIpFreq()`, `rotateIpFreqOptions()`, `cityRotation()`, `rotateCityFreq()`, `startAt()`, `stopAt()`. `login`/`password`/`geoCity`/`geoOperator` may be `null`; `rotateIpUrl` is `null` when the IP cannot be rotated on demand.
+
+All methods can throw `AuthException` (401), `BannedException` (456), `RateLimitException` (429, 60 requests per minute) and `TransportException`.
+
+## balance
+
+Account balance in USD.
+
+```java
+Balance balance()
+```
+
+`balance()` is a decimal string with 2 decimals, negative when below zero.
+
+```java
+String balance = client.client().balance().balance(); // "97.50"
+```
+
+## filters
+
+Filter values of the proxies available for purchase under the given filters.
+
+```java
+AvailableFilters filters()
+AvailableFilters filters(ProxyFilter filter)
+```
+
+`AvailableFilters`: `geoCountry()`, `geoRegion()` (`List<String>`, items may be `null`), `geoCity()` (`List<City>`: `geoCity()`, `geoCountry()`), `geoOperator()` (`List<Operator>`: `geoOperator()`, `geoCountry()`), `type()`, `protocol()`. The server may send any list as an object with numeric keys (`{"0": "RU", "2": "BG"}`); the client always returns lists, in order.
+
+```java
+List<AvailableFilters.City> cities = client.client().filters(ProxyFilter.create().geoCountry("DE")).geoCity();
+```
+
+Errors: `ValidationException` for malformed filters.
+
+## tariffs
+
+Purchase periods under the filters with their current minimum price.
+
+```java
+List<Tariff> tariffs()
+List<Tariff> tariffs(ProxyFilter filter)
+```
+
+`Tariff`: `period()` (days), `price()` (decimal string). Empty when nothing is available. Pass `period` and `price` unchanged to `order`.
+
+```java
+List<Tariff> tariffs = client.client().tariffs(ProxyFilter.create().geoCountry("DE").type("private"));
+```
+
+## order
+
+Buys one proxy and charges the balance. Not idempotent: each call buys a new proxy.
+
+```java
+Proxy order(int period, String price)
+Proxy order(ProxyFilter filters, int period, String price)
+```
+
+| Param     | Type          | Description                                                                                    |
+| --------- | ------------- | ---------------------------------------------------------------------------------------------- |
+| `filters` | `ProxyFilter` | `cityRotation(true)` — only proxies with city rotation. Use the same filters as for `tariffs`. |
+| `period`  | `int`         | Days, a `period()` of `tariffs()`.                                                             |
+| `price`   | `String`      | Must equal the current `price()` of that period for the same filters (higher too is refused).  |
+
+```java
+Proxy proxy = client.client().order(ProxyFilter.create().geoCountry("DE"), 1, "2.50");
+```
+
+Errors: `ApiException` 400 `No proxies available to order` (nothing matches, or the price is not the current one) or `Low Balance`; `ValidationException` (a missing period).
+
+## proxies
+
+Your proxies, without pagination, in no guaranteed order.
+
+```java
+List<Proxy> proxies()
+List<Proxy> proxies(Boolean expired)
+```
+
+Default: active proxies. `expired = true`: only finished ones (expired or refunded). Proxies of auto-renewal orders that have not started are in neither list.
+
+```java
+List<Proxy> active = client.client().proxies();
+List<Proxy> finished = client.client().proxies(true);
+```
+
+## proxy
+
+One proxy, in any state.
+
+```java
+Proxy proxy(long id)
+```
+
+```java
+Proxy proxy = client.client().proxy(id);
+```
+
+Errors: `NotFoundException`, `AuthException` 403 (another account's proxy).
+
+## updateProxy
+
+Changes the automatic IP and city rotation frequency. `0` disables it; `null` keeps the current value.
+
+```java
+Proxy updateProxy(long id, Integer rotateIpFreq, Integer rotateCityFreq)
+```
+
+| Param            | Type      | Description                                              |
+| ---------------- | --------- | -------------------------------------------------------- |
+| `rotateIpFreq`   | `Integer` | Minutes, 0–60. Non-zero needs `rotateIpUrl`.             |
+| `rotateCityFreq` | `Integer` | Hours: 0, 2, 8, 12 or 24. Non-zero needs `cityRotation`. |
+
+```java
+Proxy proxy = client.client().updateProxy(id, 5, null);
+```
+
+Errors: `ValidationException` (out of range, unsupported rotation), `ApiException` 400 `Proxy expired.`, `NotFoundException`.
+
+## rotateCity
+
+Queues a change of the proxy server within the same city. Once per 180 s per proxy.
+
+```java
+void rotateCity(long id)
+```
+
+```java
+client.client().rotateCity(id);
+```
+
+Errors: `RateLimitException` (cooldown; `getRetryAfter()` holds the seconds left), `ApiException` 400 (no city rotation, or not active).
+
+## fingerprintProfiles
+
+TCP-fingerprint profiles a private proxy supports, and the current one.
+
+```java
+FingerprintProfiles fingerprintProfiles(long id)
+```
+
+`FingerprintProfiles`: `profiles()` (`List<String>`), `current()` (may be `null`).
+
+```java
+FingerprintProfiles fp = client.client().fingerprintProfiles(id);
+```
+
+Errors: `ApiException` 400 `Provider doesn't support fingerprint.` (shared proxy or provider without fingerprints).
+
+## setFingerprint
+
+Sets the TCP-fingerprint profile, or resets it to the provider default with `null`.
+
+```java
+void setFingerprint(long id, String value)
+```
+
+```java
+client.client().setFingerprint(id, "Windows 7");
+client.client().setFingerprint(id, null);
+```
+
+Errors: `ValidationException` (`Invalid fingerprint value.`), `ApiException` 400 (not active, provider error).
+
+## rotate
+
+Queues an IP rotation of the proxy. Once per 120 s per proxy. Authorized by the proxy's rotation token, not by the API token: no `Authorization` header is sent.
+
+```java
+void rotate(String tokenOrUrl)
+```
+
+Pass the whole `rotateIpUrl()` or its `token` value. Anyone with that URL can rotate the IP: keep it secret.
+
+```java
+Proxy proxy = client.client().proxy(id);
+if (proxy.rotateIpUrl() != null) client.client().rotate(proxy.rotateIpUrl());
+```
+
+A normal return means the rotation is queued, not done. Errors: `RateLimitException` (cooldown), `ApiException` 400 `Proxy expired or doesn't exist.`, `ValidationException` (a missing or malformed token).
+
+
+# Orders
+
+An order is a bought proxy; its `id()` is the proxy `id()` of the [Client API](https://on-org.github.io/onlineproxy-java-api/client).
+
+`Order`: `id()`, `proxyId()`, `userId()`, `login()`, `password()`, `protocol()`, `host()`, `port()`, `ipVersion()`, `isPrivate()`, `geoCountry()`, `geoRegion()`, `geoCity()`, `geoOperator()`, `rotateIpToken()`, `rotateIpFreq()`, `ipRotatedAt()`, `cityRotation()`, `rotateCityFreq()`, `cityRotatedAt()`, `credentialsChangedAt()`, `credentialsChangeSeenAt()`, `fingerprint()`, `price()`, `fee()`, `income()`, `bonus()`, `prolongPeriod()`, `prolongStatus()`, `prolongOrderId()`, `period()`, `batchOrderId()`, `stopAt()`, `createdAt()`, `updatedAt()`. Money fields are decimal strings.
+
+All methods can throw `AuthException` (401, or 403 for another account's order), `NotFoundException`, `BannedException`, `RateLimitException` and `TransportException`.
+
+## list
+
+Your orders, newest first, 15 per page.
+
+```java
+Page<BuyerOrder> list()
+Page<BuyerOrder> list(String from, String to, Integer page)
+```
+
+| Param        | Type      | Description                                                                                                       |
+| ------------ | --------- | ----------------------------------------------------------------------------------------------------------------- |
+| `from`, `to` | `String`  | Creation time bounds, inclusive, or `null`. Prefer ISO-8601 with an offset: a value without one is read as UTC+3. |
+| `page`       | `Integer` | From 1, or `null`.                                                                                                |
+
+`Page<T>`: `data()`, `links()` (`first()`, `last()`, `prev()`, `next()`), `meta()` (`currentPage()`, `from()`, `lastPage()`, `links()`, `path()`, `perPage()`, `to()`, `total()`). `BuyerOrder` is an `Order` plus `proxy()`, `cashback()`, `debitBonusTransaction()`, `creditBonusTransaction()`.
+
+```java
+Page<BuyerOrder> page = client.orders().list(null, null, 1);
+System.out.println(page.meta().total() + " orders");
+```
+
+## update
+
+Changes rotation intervals and auto-renewal; fields not set keep their values.
+
+```java
+Order update(long id, OrderUpdate update)
+```
+
+`OrderUpdate.create()` is an immutable builder:
+
+| Setter           | Type      | Description                                     |
+| ---------------- | --------- | ----------------------------------------------- |
+| `rotateIpFreq`   | `int`     | Minutes, 0–60; `0` — off.                       |
+| `rotateCityFreq` | `int`     | Hours: 0, 2, 8, 12 or 24; `0` — off.            |
+| `prolongPeriod`  | `Integer` | Auto-renewal period, days; `null` turns it off. |
+
+```java
+Order order = client.orders().update(id, OrderUpdate.create().prolongPeriod(30));
+```
+
+Errors: `ValidationException` (`The selected renewal period is not available.`, `Renewal is not available.`), `ApiException` 400 `Proxy expired.`.
+
+## rotate
+
+Queues an IP rotation. Once per 60 s per order.
+
+```java
+OrderRotation rotate(long id)
+```
+
+```java
+int nextInSeconds = client.orders().rotate(id).rotateIpAvailableIn();
+```
+
+Errors: `RateLimitException` (cooldown), `ApiException` 400 (no IP rotation, or not active).
+
+## credentials
+
+Current connection settings of an active order. 10 requests per minute per user.
+
+```java
+Credentials credentials(long id)
+```
+
+`Credentials`: `protocol()` (`http`, `socks5`), `host()`, `port()`, `login()`, `password()`.
+
+```java
+Credentials c = client.orders().credentials(id);
+```
+
+Errors: `ApiException` 400 `Order is not on sale`.
+
+## externalIp
+
+The IP address seen through the proxy. Can take about 10 s.
+
+```java
+ExternalIp externalIp(long id)
+```
+
+```java
+String ip = client.orders().externalIp(id).ip();
+```
+
+Errors: `ApiException` 400 (not active, IP not determined).
+
+## vpnConfig
+
+Downloads the OpenVPN configuration of an active order whose provider supports it.
+
+```java
+VpnConfig vpnConfig(long id)
+```
+
+`VpnConfig`: `contentType()` — `text/plain` (a `config.ovpn`) or `application/zip`, depending on the provider; `filename()` (may be `null`); `bytes()`.
+
+```java
+import java.nio.file.Files;
+import java.nio.file.Paths;
+
+VpnConfig file = client.orders().vpnConfig(id);
+Files.write(Paths.get(file.filename() != null ? file.filename() : "config.ovpn"), file.bytes());
+```
+
+Errors: `ApiException` 400 (not active, no VPN), `ApiException` 500 (invalid provider answer).
+
+## changeProtocol
+
+Switches the proxy to another protocol, at most twice per order. Credentials or even the proxy may change: apply the `to` values.
+
+```java
+ProtocolChange changeProtocol(long id, String protocol)
+```
+
+`ProtocolChange`: `id()`, `orderId()`, `changes()` (`Map<String, Change>`, keys `protocol`, `login`, `password`, `host`, `port`, `proxy_id`), `createdAt()`, `updatedAt()`. `Change`: `from()`, `to()` as strings (numbers in decimal).
+
+```java
+Map<String, Change> changes = client.orders().changeProtocol(id, "socks5").changes();
+```
+
+Errors: `ApiException` 400 `Protocol change is not available.`, `RateLimitException` (a change in progress, `getRetryAfter()` `null`), `ValidationException`.
+
+## recover
+
+Queues a recovery of a non-working private proxy: health check, reboot, check again and, with `replaceAllowed`, a replacement.
+
+```java
+ProxyRecovery recover(long id, boolean replaceAllowed)
+```
+
+`ProxyRecovery`: `id()`, `orderId()`, `replaceAllowed()`, `state()`, `precheck()`, `reboot()`, `postcheck()`, `replace()`, `replaceChanges()`, `status()`, `ticketId()`, `availableIn()`, `createdAt()`, `updatedAt()`. `status()` is `null` while in progress.
+
+```java
+ProxyRecovery recovery = client.orders().recover(id, false);
+```
+
+Errors: `ApiException` 400 `Recovery is not supported.` / `Order is not on sale`, `RateLimitException` (the previous recovery is not finished, or the reboot interval).
+
+## recovery
+
+A recovery; poll it until `status()` is not `null`.
+
+```java
+ProxyRecovery recovery(long recoveryId)
+```
+
+```java
+String status = client.orders().recovery(7).status();
+```
+
+Errors: `NotFoundException` `ProxyRecovery not found.`.
+
+## feedback
+
+Creates the order feedback, or updates it; `null` fields keep their values.
+
+```java
+Feedback feedback(long id, Boolean rating, String review)
+```
+
+`Feedback`: `id()`, `orderId()`, `rating()`, `review()`, `createdAt()`, `updatedAt()`. `review` is 4–255 characters.
+
+```java
+client.orders().feedback(id, true, "Stable and fast");
+```
+
+Errors: `ValidationException`.
+
+
+# Sale
+
+The sale part of the cabinet API (`https://onlineproxy.io/api/v1`). Prices are grouped into pools: one per period, country, type and price. Buy at a pool `price` exactly.
+
+Filters are a [`ProxyFilter`](https://on-org.github.io/onlineproxy-java-api/client) (lists, empty = any, plus `cityRotation`). The server echoes stored filters as `SaleFilters`: `geoCountry()`, `geoRegion()`, `geoCity()`, `geoOperator()`, `type()`, `protocol()`, `cityRotation()`, every list present.
+
+All methods except `catalog` and `countries` need a token and can throw `AuthException`, `BannedException`, `RateLimitException` (120 requests per minute) and `TransportException`.
+
+## catalog
+
+Public price overview per country. No token needed.
+
+```java
+List<CatalogItem> catalog()
+```
+
+`CatalogItem`: `country()`, `types()` (`List<TypePrice>`: `type()` `shared`/`private`, `price()`), `periods()` (`List<Period>`: `period()` 1, 7 or 30, `types()`). `price()` is `null` when not in stock.
+
+```java
+List<CatalogItem> catalog = client.sale().catalog();
+```
+
+## countries
+
+Country codes enabled for the catalog, sorted. No token needed. Not the list of countries in stock.
+
+```java
+List<String> countries()
+```
+
+```java
+List<String> codes = client.sale().countries(); // [AD, AE, …]
+```
+
+## pools
+
+Sale pools with the stock at each price.
+
+```java
+List<Pool> pools()
+List<Pool> pools(ProxyFilter filter, Integer period)
+```
+
+`period`: 1, 7, 14 or 30, `null` for any; the filter's `cityRotation` is sent too. `Pool`: `filters()` (`geoCountry()`, `type()`), `count()`, `price()`, `period()`.
+
+```java
+List<Pool> pools = client.sale().pools(ProxyFilter.create().geoCountry("DE"), 7);
+```
+
+Errors: `ValidationException`.
+
+## offer
+
+What `count` purchases of a pool would get. Here the type is a single value.
+
+```java
+Offer offer(String type, ProxyFilter filter, int period, String price, int count)
+```
+
+| Param    | Type          | Description                                                               |
+| -------- | ------------- | ------------------------------------------------------------------------- |
+| `type`   | `String`      | `private` or `shared`, required. The filter's own `type` list is ignored. |
+| `filter` | `ProxyFilter` | The other pool filters, or `null`.                                        |
+| `period` | `int`         | Days: 1, 7, 14 or 30.                                                     |
+| `price`  | `String`      | A pool price.                                                             |
+| `count`  | `int`         | 1–10.                                                                     |
+
+`Offer`: `geoCity()`, `geoOperator()` (`List<String>`), `rotate()` (`configurable()`, `freq()`; `null` without rotation), `network()` (`3g`, `4g`, `5g`), `vpn()`, `fingerprintSupported()`.
+
+```java
+Offer offer = client.sale().offer("shared", ProxyFilter.create().geoCountry("US"), 7, "5.00", 2);
+```
+
+Errors: `ApiException` 400 `No proxies available to order` (no pool at this price or not enough stock), `ValidationException`.
+
+## orderMany
+
+Buys one proxy from a pool and debits the balance (bonus balance first, up to 30 % of the price). Synchronous: returns the created order.
+
+```java
+Order orderMany(ProxyFilter filters, int period, String price)
+Order orderMany(ProxyFilter filters, int period, String price, Long proxyId, String referrerShopId)
+```
+
+| Param                       | Type             | Description                                           |
+| --------------------------- | ---------------- | ----------------------------------------------------- |
+| `filters`                   | `ProxyFilter`    | Pool filters, or `null`.                              |
+| `period`, `price`           | `int`, `String`  | The pool's period and exact price.                    |
+| `proxyId`, `referrerShopId` | `Long`, `String` | Showcase purchase of a seller's proxy: both together. |
+
+```java
+Order order = client.sale().orderMany(ProxyFilter.create().geoCountry("DE"), 1, "2.50");
+```
+
+Errors: `ApiException` 400 `Insufficient funds.` / `No proxies available to order`, `ApiException` with status 200 for a billing error (`Payment not found!`), `ValidationException`.
+
+## batchOrder
+
+Queues the purchase of 2–10 proxies from one pool. A background job buys them; the created orders carry `batchOrderId()`.
+
+```java
+BatchOrder batchOrder(ProxyFilter filters, int period, String price, int count)
+```
+
+`BatchOrder`: `id()`, `userId()`, `filters()`, `period()`, `price()`, `count()`, `status()`, `createdAt()`, `updatedAt()`; `status()` is `new` in this answer.
+
+```java
+BatchOrder batch = client.sale().batchOrder(ProxyFilter.create().geoCountry("US"), 7, "5.00", 3);
+```
+
+Errors: `ApiException` 400 `Insufficient funds.` / `No proxies available to order`, `ApiException` status 200 (billing), `ValidationException`.
+
+## subscribe
+
+E-mail notification once matching proxies are in stock.
+
+```java
+Subscription subscribe(ProxyFilter filters, String email)
+Subscription subscribe(ProxyFilter filters, Integer period, String email)
+```
+
+An identical open subscription is returned unchanged. `Subscription`: `id()`, `userId()`, `email()`, `filters()`, `period()`, `checkAt()`, `satisfiedAt()`, `createdAt()`, `updatedAt()`.
+
+```java
+Subscription sub = client.sale().subscribe(ProxyFilter.create().geoCountry("FR"), "me@example.com");
+```
+
+Errors: `ApiException` 400 `Proxy in stock` (buy instead), `RateLimitException` with `getRetryAfter()` `null` at 25 subscriptions, `ValidationException`.
+
+## deferredOrders
+
+Your deferred orders, not paginated.
+
+```java
+List<DeferredOrder> deferredOrders()
+List<DeferredOrder> deferredOrders(String status, Boolean recent)
+```
+
+`recent = true` — only those updated within 30 minutes. `status`: `new`, `pending`, `success`, `missing`, `low_balance`, `failed`, `expired`; `null` for any.
+
+```java
+List<DeferredOrder> pending = client.sale().deferredOrders("pending", null);
+```
+
+## createDeferredOrder
+
+Saves a purchase to run after a balance top-up that references its id. No balance check, no debit now.
+
+```java
+DeferredOrder createDeferredOrder(ProxyFilter filters, int period, String price)
+DeferredOrder createDeferredOrder(ProxyFilter filters, int period, String price, Long proxyId, String referrerShopId)
+```
+
+`DeferredOrder`: `id()`, `userId()`, `paymentOrderId()`, `shopUserId()`, `proxyId()`, `filters()`, `period()`, `price()`, `testAllowReal()`, `status()`, `orderId()`, `createdAt()`, `updatedAt()`.
+
+```java
+DeferredOrder deferred = client.sale().createDeferredOrder(ProxyFilter.create().geoCountry("DE"), 30, "40.00");
+```
+
+Errors: `ApiException` 400 `No proxies available to order` (no pool at this price), `ValidationException`.
+
+
+# Testing
+
+`MockOnlineProxy` (package `ru.onlinesim.onlineproxy.mock`) is an in-process fake of the OnlineProxy API that ships in the main jar. It is a `Transport` that answers like the real backend — same shapes, same statuses and messages, `Retry-After` on cooldowns — and keeps a balance, offers, orders and their rotation times. Your code talks to a normal `OnlineProxy` client, so nothing in it changes for tests. It is deterministic: ids, logins, ports and rotation tokens come from a counter, and time stands still until you call `advanceClock`. Thread-safe: requests and test helpers are serialised.
+
+## Setup
+
+```java
+import ru.onlinesim.onlineproxy.OnlineProxy;
+import ru.onlinesim.onlineproxy.mock.MockOnlineProxy;
+import ru.onlinesim.onlineproxy.mock.MockOptions;
+
+MockOnlineProxy mock = new MockOnlineProxy(MockOptions.defaults().balance("10.00"));
+OnlineProxy client = mock.client(); // an OnlineProxy wired to the mock
+```
+
+```java
+new MockOnlineProxy()
+new MockOnlineProxy(MockOptions options)
+
+MockOptions.defaults()
+    .apiKey(String apiKey)           // default "mock-key"
+    .balance(String usd)             // default "100.00"
+    .offers(List<MockOffer> offers)  // replaces the defaults
+    .clock(Instant start)            // default 2026-01-01T00:00:00Z
+```
+
+| Option    | Default                             | Description                                                                                                 |
+| --------- | ----------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `apiKey`  | `"mock-key"`                        | Token the mock accepts. `mock.client()` uses it; `mock.client(b -> b.apiKey("x"))` tests a wrong one (401). |
+| `balance` | `"100.00"`                          | Starting balance, USD, a decimal string.                                                                    |
+| `offers`  | DE private and US shared, see below | What is on sale.                                                                                            |
+| `clock`   | `2026-01-01T00:00:00Z`              | Start of the mock clock; it moves only with `advanceClock`.                                                 |
+
+`MockOffer`: `new MockOffer(country, type, operator, city, protocol, prices, stock)` with `prices` a `Map<Integer, String>` (period → `"2.50"`); `.region(name)` and `.cityRotation(flag)` return a copy with that set (city rotation defaults to private offers only). Defaults:
+
+| country | type      | operator / city    | prices (1 / 7 / 30 days)   | stock | city rotation |
+| ------- | --------- | ------------------ | -------------------------- | ----- | ------------- |
+| `DE`    | `private` | Vodafone / Berlin  | `2.50` / `12.00` / `40.00` | 5     | yes           |
+| `US`    | `shared`  | Verizon / New York | `0.90` / `5.00` / `18.00`  | 5     | no            |
+
+`mock.client(Consumer<OnlineProxy.Builder>)` takes the usual [client options](https://on-org.github.io/onlineproxy-java-api/#client-options); the transport is always the mock's. To build the client yourself, pass `mock.transport()`; any `baseUrl` works:
+
+```java
+import ru.onlinesim.onlineproxy.OnlineProxy;
+import ru.onlinesim.onlineproxy.mock.MockOnlineProxy;
+
+MockOnlineProxy mock = new MockOnlineProxy();
+OnlineProxy client = OnlineProxy.builder().apiKey("mock-key").transport(mock.transport()).build();
+```
+
+## A full example
+
+Buy a proxy, rotate its IP, hit the 120-second cooldown, move the clock, rotate again. No sleeping: the cooldown follows the mock clock.
+
+```java
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import org.junit.jupiter.api.Test;
+import ru.onlinesim.onlineproxy.OnlineProxy;
+import ru.onlinesim.onlineproxy.Proxy;
+import ru.onlinesim.onlineproxy.ProxyFilter;
+import ru.onlinesim.onlineproxy.RateLimitException;
+import ru.onlinesim.onlineproxy.Tariff;
+import ru.onlinesim.onlineproxy.mock.MockOnlineProxy;
+import ru.onlinesim.onlineproxy.mock.MockOptions;
+
+class RotateTest {
+    @Test
+    void rotatesWaitsOutTheCooldownRotatesAgain() {
+        MockOnlineProxy mock = new MockOnlineProxy(MockOptions.defaults().balance("10.00"));
+        OnlineProxy client = mock.client();
+
+        ProxyFilter de = ProxyFilter.create().geoCountry("DE");
+        Tariff tariff = client.client().tariffs(de).get(0);
+        Proxy proxy = client.client().order(de, tariff.period(), tariff.price());
+        assertEquals("7.50", mock.balance());
+
+        client.client().rotate(proxy.rotateIpUrl());
+        RateLimitException e = assertThrows(RateLimitException.class, () -> client.client().rotate(proxy.rotateIpUrl()));
+        assertEquals(120, e.getRetryAfter());
+
+        mock.advanceClock(120);
+        client.client().rotate(proxy.rotateIpUrl()); // queued again
+    }
+}
+```
+
+## Errors
+
+`failNext(status[, body[, path]])` makes the next request (or the next one to `path`, relative to `/api/`) answer that status; `body` is a JSON string. Without a body it sends the server's default: `{"message": "Unauthenticated."}` for 401, `Too Many Attempts.` plus `Retry-After: 60` for 429, `Banned` for 456, `{message, errors: {}}` for 422. `failNext(200, "{\"error\":\"WARNING_LOW_BALANCE\"}")` reproduces the billing answer the server sends with HTTP 200. `failNextTransport([status, path])` makes the next request fail with a non-JSON body (`TransportException`, default HTTP 502).
+
+```java
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import org.junit.jupiter.api.Test;
+import ru.onlinesim.onlineproxy.ApiException;
+import ru.onlinesim.onlineproxy.BannedException;
+import ru.onlinesim.onlineproxy.OnlineProxy;
+import ru.onlinesim.onlineproxy.TransportException;
+import ru.onlinesim.onlineproxy.mock.MockOnlineProxy;
+
+class FailuresTest {
+    @Test
+    void mapsServerFailuresToTypedExceptions() {
+        MockOnlineProxy mock = new MockOnlineProxy();
+        OnlineProxy client = mock.client();
+
+        mock.failNext(456);
+        assertThrows(BannedException.class, () -> client.client().balance());
+
+        mock.failNext(200, "{\"error\":\"WARNING_LOW_BALANCE\"}", "v1/sale/order");
+        ApiException e = assertThrows(ApiException.class, () -> client.sale().orderMany(null, 1, "2.50"));
+        assertEquals(200, e.getStatus());
+        assertEquals("WARNING_LOW_BALANCE", e.getMessage());
+
+        mock.failNextTransport(503, null);
+        assertThrows(TransportException.class, () -> client.client().balance());
+
+        assertEquals("100.00", client.client().balance().balance()); // one-shot
+    }
+}
+```
+
+The state produces the real errors too: 401 `Unauthenticated.` without a valid token, 404 `Order not found.` for an unknown id, 422 with `getErrors()` for invalid parameters, 400 `No proxies available to order` for a wrong price or no stock, `Low Balance` / `Insufficient funds.` when the balance is short, `Order is not on sale` / `Proxy expired.` for an expired order, 429 with `Retry-After` on the rotation cooldowns (token 120 s, order 60 s, city 180 s).
+
+## Inspecting requests
+
+`mock.requests()` lists every request received as `MockRequest`: `method()`, `path()` (relative to `/api/`), `query()` (decoded, in the order sent; a repeated key such as `geo_country[]` has every value), `query(key)` (first value), `body()` (the JSON as sent, `null` without one) and `headers()` (lowercase names).
+
+```java
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import ru.onlinesim.onlineproxy.ProxyFilter;
+import ru.onlinesim.onlineproxy.mock.MockOnlineProxy;
+import ru.onlinesim.onlineproxy.mock.MockRequest;
+
+class FiltersTest {
+    @Test
+    void sendsFiltersWithBrackets() {
+        MockOnlineProxy mock = new MockOnlineProxy();
+        mock.client().client().tariffs(ProxyFilter.create().geoCountry("DE", "US"));
+
+        MockRequest req = mock.requests().get(0);
+        assertEquals("GET", req.method());
+        assertEquals("client/v1/tariffs", req.path());
+        assertEquals(List.of("DE", "US"), req.query().get("geo_country[]"));
+        assertEquals("Bearer mock-key", req.headers().get("authorization"));
+    }
+}
+```
+
+## Control API
+
+| Member                                               | Description                                                   |
+| ---------------------------------------------------- | ------------------------------------------------------------- |
+| `client()` / `client(Consumer<OnlineProxy.Builder>)` | A normal `OnlineProxy` wired to the mock.                     |
+| `transport()`                                        | The fake `Transport`.                                         |
+| `setBalance(amount)` / `balance()`                   | Set / read the balance, a decimal string.                     |
+| `addOffer(offer)`                                    | Put an offer on sale.                                         |
+| `setStock(country, type, n)`                         | Set the stock of an offer; throws for an unknown one.         |
+| `advanceClock(seconds)`                              | Move time forward: cooldowns run down, orders expire.         |
+| `expire(orderId)`                                    | The order ends now.                                           |
+| `failNext(status[, body[, path]])`                   | The next request answers that status and body.                |
+| `failNextTransport([status, path])`                  | The next request fails with a non-JSON body.                  |
+| `orders()`                                           | Snapshots of the bought orders (`MockOrder`), for assertions. |
+| `requests()`                                         | Log of the requests received.                                 |
+| `reset()`                                            | Back to the constructor's state (balance, offers, clock).     |
+
+## What the mock does
+
+- **Client API**: `filters` lists the values of offers in stock (`geo_country` arrives as an object with numeric keys when there are more than two countries, as on the server — the client normalizes it); `tariffs` gives the minimum price per period; `order` takes the exact minimum price, charges the balance and lowers the stock; `proxies` splits active and expired by the clock; `updateProxy` validates the frequencies; fingerprints work on private proxies only.
+- **Sale**: `catalog`, `countries`, `pools` and `offer` are derived from the offers; `orderMany` buys at an exact pool price; `batchOrder` buys all `count` at once or answers 400; showcase purchases (`proxyId`) are not modelled (422 `The proxy_id is invalid.`); subscriptions and deferred orders are stored (deferred ones stay `new`: nothing links them to a top-up).
+- **Orders**: paginated 15 per page with `links`/`meta`; `externalIp` is `192.0.2.<id mod 256>`; `vpnConfig` is a `text/plain` `config.ovpn`; `changeProtocol` switches protocol and port (at most twice); `recover` succeeds at once; `feedback` answers 201, then 200.
+- **Account**: `payment` amounts are numbers, bonus `null`; `checkBalance` uses the money balance only; `periods` `[1, 7, 14, 30]`; `fee` 30 % / `0.30`.
+- Not imitated: the global rate limits (60/120 per minute), bonuses, reboot intervals of recoveries, another account's resources (403).
